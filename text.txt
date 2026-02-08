@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Touch Friendly Mind Map</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@300;400;700&family=Permanent+Marker&family=Comic+Neue:wght@400;700&family=Roboto:wght@400;700&family=Courier+Prime&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root {
+            --bg-pattern: #fdfbf7;
+            --selection-color: #0984e3;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #333;
+            font-family: 'Kalam', cursive; /* Default */
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            touch-action: none; /* Prevent browser scrolling to handle custom pan */
+        }
+
+        /* --- TOOLBAR --- */
+        #editor-toolbar {
+            height: 60px;
+            background-color: #f1f2f6;
+            border-bottom: 2px solid #b2bec3;
+            display: none; /* Hidden until edit mode */
+            align-items: center;
+            padding: 0 10px;
+            gap: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            z-index: 2000;
+            overflow-x: auto; /* Scrollable on small screens */
+            white-space: nowrap;
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding-right: 15px;
+            border-right: 1px solid #ccc;
+            flex-shrink: 0;
+        }
+
+        .tool-btn, select {
+            background: #fff;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            height: 36px;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 16px;
+            color: #333;
+            padding: 0 10px;
+        }
+        .tool-btn:active { background: #dfe6e9; }
+        .tool-btn.danger { color: #d63031; border-color: #fab1a0; }
+
+        input[type="color"] {
+            width: 30px; height: 30px; border: none; background: none; cursor: pointer;
+        }
+
+        /* --- CANVAS --- */
+        #viewport {
+            flex: 1;
+            overflow: hidden; /* We handle pan manually */
+            position: relative;
+            background-color: #555;
+            cursor: grab;
+        }
+        #viewport:active { cursor: grabbing; }
+
+        #mindmap-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 3000px; height: 2000px;
+            background-color: var(--bg-pattern);
+            background-image: radial-gradient(#ccc 1px, transparent 1px);
+            background-size: 20px 20px;
+            transform-origin: 0 0;
+        }
+
+        /* --- NODES --- */
+        .node {
+            position: absolute;
+            background: white;
+            border: 2px solid #2d3436;
+            border-radius: 8px;
+            box-shadow: 4px 4px 0 rgba(0,0,0,0.1);
+            min-width: 180px;
+            min-height: 100px;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* The Header is the "Handle" for moving */
+        .node-header {
+            padding: 10px;
+            border-bottom: 2px dashed #ccc;
+            cursor: grab; /* Shows move cursor */
+            background: rgba(0,0,0,0.02);
+            border-radius: 6px 6px 0 0;
+            min-height: 20px;
+        }
+        .node-header:active { cursor: grabbing; background: rgba(0,0,0,0.05); }
+
+        .node-title {
+            font-family: 'Permanent Marker', cursive;
+            font-size: 1.2rem;
+            margin: 0;
+            outline: none;
+        }
+
+        .node-body {
+            padding: 10px;
+            flex: 1;
+            outline: none;
+            cursor: text; /* Shows text cursor */
+        }
+
+        .editing .node.selected {
+            border: 2px solid var(--selection-color);
+            box-shadow: 0 0 0 4px rgba(9, 132, 227, 0.3);
+            z-index: 10;
+        }
+
+        /* Resize Handle */
+        .resize-handle {
+            position: absolute;
+            bottom: 0; right: 0;
+            width: 20px; height: 20px;
+            cursor: nwse-resize;
+            background: linear-gradient(135deg, transparent 50%, #2d3436 50%);
+            border-radius: 0 0 6px 0;
+            display: none;
+        }
+        .editing .resize-handle { display: block; }
+
+        /* --- SVG --- */
+        #connections {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 1;
+        }
+
+        /* --- TOP BUTTON --- */
+        #top-controls {
+            position: absolute;
+            top: 20px; right: 20px;
+            z-index: 3000;
+        }
+        .mode-btn {
+            background: #2d3436; color: white;
+            border: 2px solid white;
+            padding: 10px 20px;
+            font-family: 'Permanent Marker', cursive;
+            font-size: 1.2rem;
+            cursor: pointer;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .mode-btn.active { background: #00b894; }
+
+    </style>
+</head>
+<body>
+
+    <!-- TOOLBAR -->
+    <div id="editor-toolbar">
+        <div class="toolbar-group">
+            <button class="tool-btn" onclick="addNewNode()" title="Add Box"><i class="fa-solid fa-plus"></i></button>
+            <button class="tool-btn danger" onclick="deleteSelected()" title="Delete"><i class="fa-solid fa-trash"></i></button>
+        </div>
+
+        <div class="toolbar-group">
+            <input type="color" id="bgColorPicker" onchange="changeBgColor(this.value)" value="#ffffff" title="Background Color">
+            <input type="color" id="textColorPicker" onchange="formatText('foreColor', this.value)" value="#000000" title="Text Color">
+        </div>
+
+        <div class="toolbar-group">
+            <select id="fontFamily" onchange="changeFont(this.value)">
+                <option value="'Kalam', cursive">Handwriting</option>
+                <option value="'Roboto', sans-serif">Clean</option>
+                <option value="'Courier Prime', monospace">Typewriter</option>
+                <option value="'Comic Neue', cursive">Fun</option>
+                <option value="'Permanent Marker', cursive">Marker</option>
+            </select>
+        </div>
+
+        <div class="toolbar-group">
+            <button class="tool-btn" onclick="formatText('bold')"><i class="fa-solid fa-bold"></i></button>
+            <button class="tool-btn" onclick="formatText('italic')"><i class="fa-solid fa-italic"></i></button>
+        </div>
+    </div>
+
+    <!-- VIEWPORT -->
+    <div id="viewport">
+        <div id="top-controls">
+            <button class="mode-btn" id="editToggle" onclick="toggleEditMode()">✏️ Edit Mode</button>
+        </div>
+
+        <div id="mindmap-container">
+            <svg id="connections"></svg>
+
+            <!-- NODES -->
+            
+            <!-- CENTER -->
+            <div id="node-center" class="node" style="top: 800px; left: 1200px; width: 300px; height: 160px; background: #ff7675; border-radius: 50%; border-width: 4px;">
+                <div class="node-header" style="border:none; background:transparent; display:flex; justify-content:center; align-items:center; height:100%;">
+                    <h1 class="node-title" style="font-size: 2.2rem; color:white; text-align:center;">B1: CELLS &<br>ORGANISMS</h1>
+                </div>
+                <!-- Hidden body for logic consistency -->
+                <div class="node-body" style="display:none;"></div>
+                <div class="resize-handle"></div>
+            </div>
+
+            <!-- MRS GREN -->
+            <div id="node-gren" class="node" style="top: 350px; left: 600px; width: 300px; background: #fff740;">
+                <div class="node-header"><h3 class="node-title">Characteristics</h3></div>
+                <div class="node-body">
+                    <ul>
+                        <li><b>M</b>ovement</li>
+                        <li><b>R</b>espiration</li>
+                        <li><b>S</b>ensitivity</li>
+                        <li><b>G</b>rowth</li>
+                        <li><b>R</b>eproduction</li>
+                        <li><b>E</b>xcretion</li>
+                        <li><b>N</b>utrition</li>
+                    </ul>
+                </div>
+                <div class="resize-handle"></div>
+            </div>
+
+            <!-- CELLS -->
+            <div id="node-cells" class="node" style="top: 350px; left: 1700px; width: 450px; background: #91ffb8;">
+                <div class="node-header"><h3 class="node-title">Cell Structure</h3></div>
+                <div class="node-body">
+                    <div style="display:flex; gap:10px;">
+                        <div style="flex:1"><b>BOTH:</b><br>Nucleus, Cytoplasm, Membrane</div>
+                        <div style="flex:1; border-left:1px solid #333; padding-left:5px;"><b>PLANT:</b><br>Cell Wall, Chloroplasts</div>
+                    </div>
+                </div>
+                <div class="resize-handle"></div>
+            </div>
+
+            <!-- SPECIAL -->
+            <div id="node-spec" class="node" style="top: 1000px; left: 500px; width: 400px; background: #ff7eb9;">
+                <div class="node-header"><h3 class="node-title">Specialised Cells</h3></div>
+                <div class="node-body">
+                    <ul>
+                        <li><b>Red Blood Cell:</b> O2 transport</li>
+                        <li><b>Root Hair:</b> Water absorption</li>
+                        <li><b>Ciliated:</b> Moves mucus</li>
+                    </ul>
+                </div>
+                <div class="resize-handle"></div>
+            </div>
+
+            <!-- MATH -->
+            <div id="node-math" class="node" style="top: 200px; left: 1200px; width: 280px; background: #fff;">
+                <div class="node-header"><h3 class="node-title">Magnification</h3></div>
+                <div class="node-body" style="text-align:center;">
+                    <br>
+                    <span style="font-size:24px; font-weight:bold;">M = I / A</span>
+                    <br><br>
+                    1mm = 1000µm
+                </div>
+                <div class="resize-handle"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let isEditMode = false;
+        let selectedNode = null;
+        
+        const viewport = document.getElementById('viewport');
+        const container = document.getElementById('mindmap-container');
+        const svgLayer = document.getElementById('connections');
+        const toolbar = document.getElementById('editor-toolbar');
+        const toggleBtn = document.getElementById('editToggle');
+
+        // Initial connections
+        let connections = [
+            ['node-center', 'node-gren'],
+            ['node-center', 'node-cells'],
+            ['node-center', 'node-spec'],
+            ['node-center', 'node-math']
+        ];
+
+        // --- 1. MODE TOGGLE ---
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            if(isEditMode) {
+                document.body.classList.add('editing');
+                toolbar.style.display = 'flex';
+                toggleBtn.innerText = "✅ Save View";
+                toggleBtn.classList.add('active');
+                enableEditing(true);
+            } else {
+                document.body.classList.remove('editing');
+                toolbar.style.display = 'none';
+                toggleBtn.innerText = "✏️ Edit Mode";
+                toggleBtn.classList.remove('active');
+                enableEditing(false);
+                deselect();
+            }
+        }
+
+        function enableEditing(enable) {
+            document.querySelectorAll('.node-title, .node-body').forEach(el => {
+                el.contentEditable = enable ? "true" : "false";
+            });
+        }
+
+        // --- 2. DRAG & PAN SYSTEM (Touch & Mouse) ---
+        let isDragging = false;
+        let isPanning = false;
+        let dragItem = null;
+        let startX, startY;
+        let initialLeft, initialTop;
+        
+        // Viewport Pan State
+        let panX = -800, panY = -600; // Start somewhat centered
+        updateContainerPos();
+
+        viewport.addEventListener('mousedown', onPointerDown);
+        viewport.addEventListener('touchstart', onPointerDown, {passive: false});
+
+        window.addEventListener('mousemove', onPointerMove);
+        window.addEventListener('touchmove', onPointerMove, {passive: false});
+
+        window.addEventListener('mouseup', onPointerUp);
+        window.addEventListener('touchend', onPointerUp);
+
+        function onPointerDown(e) {
+            const evt = e.touches ? e.touches[0] : e;
+            const target = e.target;
+
+            // 1. Check if resizing (Handle)
+            if (isEditMode && target.classList.contains('resize-handle')) {
+                // Let CSS resize handle handle it naturally, or implement manual resize if needed.
+                // For simplicity, we let default behavior work but trigger line redraws.
+                isDragging = true; 
+                dragItem = "resize";
+                return;
+            }
+
+            // 2. Check if moving Node (HEADER ONLY)
+            if (isEditMode && target.closest('.node-header')) {
+                e.preventDefault(); // Prevent text selection
+                isDragging = true;
+                dragItem = target.closest('.node');
+                
+                // Select Node
+                selectNode(dragItem);
+
+                startX = evt.clientX;
+                startY = evt.clientY;
+                initialLeft = dragItem.offsetLeft;
+                initialTop = dragItem.offsetTop;
+                return;
+            }
+
+            // 3. Check if Panning Canvas (Background)
+            if (!target.closest('.node')) {
+                isPanning = true;
+                startX = evt.clientX;
+                startY = evt.clientY;
+                
+                if (isEditMode) deselect();
+            }
+        }
+
+        function onPointerMove(e) {
+            const evt = e.touches ? e.touches[0] : e;
+
+            if (isDragging && dragItem !== "resize" && dragItem) {
+                e.preventDefault();
+                const dx = evt.clientX - startX;
+                const dy = evt.clientY - startY;
+                
+                // Zoom factor consideration would go here if zoom was implemented
+                dragItem.style.left = (initialLeft + dx) + 'px';
+                dragItem.style.top = (initialTop + dy) + 'px';
+                drawLines();
+            }
+            
+            if (isPanning) {
+                e.preventDefault();
+                const dx = evt.clientX - startX;
+                const dy = evt.clientY - startY;
+                
+                panX += dx;
+                panY += dy;
+                
+                startX = evt.clientX;
+                startY = evt.clientY;
+                
+                updateContainerPos();
+            }
+
+            if (dragItem === "resize") {
+                drawLines(); // Constant redraw while resizing
+            }
+        }
+
+        function onPointerUp() {
+            isDragging = false;
+            isPanning = false;
+            dragItem = null;
+        }
+
+        function updateContainerPos() {
+            // Simple constraint to prevent losing the map
+            // panX = Math.min(0, Math.max(-2000, panX));
+            // panY = Math.min(0, Math.max(-1000, panY));
+            container.style.transform = `translate(${panX}px, ${panY}px)`;
+        }
+
+        // --- 3. SELECTION & EDITING ---
+        function selectNode(node) {
+            if(selectedNode) selectedNode.classList.remove('selected');
+            selectedNode = node;
+            selectedNode.classList.add('selected');
+            
+            // Sync Font Picker
+            const font = window.getComputedStyle(node).fontFamily;
+            document.getElementById('fontFamily').value = font.replace(/"/g, "'");
+            
+            // Sync Color
+            const bg = window.getComputedStyle(node).backgroundColor;
+            document.getElementById('bgColorPicker').value = rgbToHex(bg);
+        }
+
+        function deselect() {
+            if(selectedNode) selectedNode.classList.remove('selected');
+            selectedNode = null;
+        }
+
+        // --- 4. TOOLBAR FUNCTIONS ---
+        function addNewNode() {
+            if (!isEditMode) return;
+            const id = 'node-' + Date.now();
+            const node = document.createElement('div');
+            node.className = 'node';
+            node.id = id;
+            // Center in current view
+            const cx = -panX + (viewport.clientWidth/2) - 100;
+            const cy = -panY + (viewport.clientHeight/2) - 50;
+            
+            node.style.left = cx + 'px';
+            node.style.top = cy + 'px';
+            
+            node.innerHTML = `
+                <div class="node-header"><h3 class="node-title">New Topic</h3></div>
+                <div class="node-body">Click to edit text...</div>
+                <div class="resize-handle"></div>
+            `;
+            
+            container.appendChild(node);
+            connections.push(['node-center', id]);
+            drawLines();
+            
+            // Enable edit
+            node.querySelector('.node-title').contentEditable = "true";
+            node.querySelector('.node-body').contentEditable = "true";
+            
+            selectNode(node);
+        }
+
+        function deleteSelected() {
+            if (selectedNode && confirm("Delete selected box?")) {
+                connections = connections.filter(c => c[1] !== selectedNode.id);
+                selectedNode.remove();
+                selectedNode = null;
+                drawLines();
+            }
+        }
+
+        function changeBgColor(color) {
+            if (selectedNode) selectedNode.style.backgroundColor = color;
+        }
+
+        function changeFont(fontFamily) {
+            if (selectedNode) selectedNode.style.fontFamily = fontFamily;
+        }
+
+        function formatText(cmd, val) {
+            document.execCommand(cmd, false, val);
+        }
+
+        // --- 5. DRAWING ---
+        function drawLines() {
+            svgLayer.innerHTML = `
+                <defs>
+                    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+                        <polygon points="0 0, 10 3.5, 0 7" fill="#555" />
+                    </marker>
+                </defs>
+            `;
+
+            connections.forEach(pair => {
+                const el1 = document.getElementById(pair[0]);
+                const el2 = document.getElementById(pair[1]);
+                if(el1 && el2) {
+                    const x1 = el1.offsetLeft + el1.offsetWidth/2;
+                    const y1 = el1.offsetTop + el1.offsetHeight/2;
+                    const x2 = el2.offsetLeft + el2.offsetWidth/2;
+                    const y2 = el2.offsetTop + el2.offsetHeight/2;
+                    
+                    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    const mx = (x1+x2)/2;
+                    const my = (y1+y2)/2;
+                    
+                    path.setAttribute("d", `M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`);
+                    path.setAttribute("stroke", "#555");
+                    path.setAttribute("stroke-width", "2");
+                    path.setAttribute("fill", "none");
+                    path.setAttribute("stroke-dasharray", "5,5");
+                    path.setAttribute("marker-end", "url(#arrowhead)");
+                    
+                    svgLayer.appendChild(path);
+                }
+            });
+        }
+
+        function rgbToHex(rgb) {
+            if (!rgb || rgb.startsWith('#')) return rgb || '#ffffff';
+            const rgbValues = rgb.match(/\d+/g);
+            if (!rgbValues) return '#ffffff';
+            return "#" + ((1 << 24) + (+rgbValues[0] << 16) + (+rgbValues[1] << 8) + +rgbValues[2]).toString(16).slice(1);
+        }
+
+        // Start
+        window.onload = function() {
+            drawLines();
+            // Center map roughly
+            panX = -800; panY = -300;
+            updateContainerPos();
+        };
+
+        // Watch for resizes
+        const observer = new MutationObserver(drawLines);
+        document.querySelectorAll('.node').forEach(n => observer.observe(n, {attributes:true, attributeFilter:['style']}));
+
+    </script>
+</body>
+</html>
+
