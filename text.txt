@@ -210,6 +210,7 @@
     <div id="viewport">
         <div id="top-controls">
             <button class="mode-btn" id="editToggle" onclick="toggleEditMode()">✏️ Edit Mode</button>
+            <a href="game.html" class="mode-btn" style="text-decoration:none; display:inline-flex; align-items:center; margin-left:10px;">🎮 Tetris</a>
         </div>
 
         <div id="mindmap-container">
